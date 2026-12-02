@@ -24,7 +24,7 @@ class TestProjectStock(TestProjectStockBase):
         )
         cls.env.ref("base.user_admin").write(
             {
-                "groups_id": [
+                "group_ids": [
                     (4, cls.env.ref("analytic.group_analytic_accounting").id),
                 ],
             }
@@ -85,7 +85,7 @@ class TestProjectStock(TestProjectStockBase):
     def test_project_task_user_access_without_stock_group(self):
         self.basic_user.write(
             {
-                "groups_id": [(6, 0, [self.env.ref("project.group_project_user").id])],
+                "group_ids": [(6, 0, [self.env.ref("project.group_project_user").id])],
             }
         )
         task_form = Form(self.task.with_user(self.basic_user))

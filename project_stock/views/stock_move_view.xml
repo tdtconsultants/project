@@ -4,17 +4,17 @@
         <field name="name">Inventory Moves</field>
         <field name="type">ir.actions.act_window</field>
         <field name="res_model">stock.move.line</field>
-        <field name="view_mode">tree,form</field>
+        <field name="view_mode">list,form</field>
         <field
             name="domain"
         >['|', ('move_id.raw_material_task_id', '=', active_id), ('move_id.task_id', '=', active_id)]</field>
     </record>
     <record id="view_stock_move_raw_tree" model="ir.ui.view">
-        <field name="name">stock.move.raw.tree</field>
+        <field name="name">stock.move.raw.list</field>
         <field name="model">stock.move</field>
         <field name="priority">1000</field>
         <field name="arch" type="xml">
-            <tree
+            <list
                 editable="bottom"
                 default_order="sequence"
                 decoration-muted="state in ('done', 'cancel')"
@@ -57,7 +57,7 @@
                 />
                 <field name="quantity" string="Consumed" readonly="True" />
                 <field name="company_id" column_invisible="True" />
-            </tree>
+            </list>
         </field>
     </record>
 </odoo>

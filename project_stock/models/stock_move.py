@@ -42,7 +42,7 @@ class StockMove(models.Model):
             "name": task.name + ": " + product.name,
             "unit_amount": self.quantity,
             "account_id": analytic_account.id,
-            "user_id": self._uid,
+            "user_id": self.env.uid,
             "product_uom_id": self.product_uom.id,
             "company_id": analytic_account.company_id.id or self.env.company.id,
             "partner_id": task.partner_id.id or task.project_id.partner_id.id or False,

@@ -208,7 +208,7 @@ class ProjectTask(models.Model):
         self.ensure_one()
         action = self.env["ir.actions.actions"]._for_xml_id("stock.action_stock_scrap")
         action["domain"] = [("task_id", "=", self.id)]
-        action["context"] = dict(self._context, default_origin=self.name)
+        action["context"] = dict(self.env.context, default_origin=self.name)
         return action
 
     def write(self, vals):
