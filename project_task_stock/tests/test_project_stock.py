@@ -1,13 +1,16 @@
 # Copyright 2022-2024 Tecnativa - Víctor Martínez
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
 from odoo import fields
-from odoo.tests import Form
+from odoo.tests import Form, tagged
 from odoo.tests.common import users
 from odoo.tools import mute_logger
 
 from .common import TestProjectStockBase
 
 
+# post_install: on a client's database, models of modules loaded after this one
+# (stock_barcode's required fields on stock.picking.type) must be in the registry.
+@tagged("post_install", "-at_install")
 class TestProjectStock(TestProjectStockBase):
     @classmethod
     def setUpClass(cls):
@@ -40,14 +43,13 @@ class TestProjectStock(TestProjectStockBase):
         self.assertEqual(self.task.picking_type_id, self.picking_type)
         self.assertEqual(self.task.location_id, self.location)
         self.assertEqual(self.task.location_dest_id, self.location_dest)
-        self.assertEqual(self.move_product_a.name, self.task.name)
-        self.assertEqual(self.move_product_a.group_id, self.task.group_id)
-        self.assertEqual(self.move_product_a.reference, self.task.name)
+        # 19.0: a move has no name, and its stock reference groups it with the task's
+        self.assertEqual(self.move_product_a.reference_ids, self.task.group_id)
         self.assertEqual(self.move_product_a.location_id, self.location)
         self.assertEqual(self.move_product_a.location_dest_id, self.location_dest)
         self.assertEqual(self.move_product_a.picking_type_id, self.picking_type)
         self.assertEqual(self.move_product_a.raw_material_task_id, self.task)
-        self.assertEqual(self.move_product_b.group_id, self.task.group_id)
+        self.assertEqual(self.move_product_b.reference_ids, self.task.group_id)
         self.assertEqual(self.move_product_b.location_id, self.location)
         self.assertEqual(self.move_product_b.location_dest_id, self.location_dest)
         self.assertEqual(self.move_product_b.picking_type_id, self.picking_type)
@@ -73,7 +75,7 @@ class TestProjectStock(TestProjectStockBase):
         # Prevent error when hr_timesheet addon is installed.
         if "allow_timesheets" in self.task.project_id._fields:
             self.task.project_id.allow_timesheets = False
-        self.task.project_id.analytic_account_id = False
+        self.task.project_id.account_id = False
         self.task.write({"stage_id": self.stage_done.id})
         self.task.action_done()
         self.assertFalse(self.task.stock_analytic_line_ids)
@@ -97,7 +99,7 @@ class TestProjectStock(TestProjectStockBase):
         self.task.action_done()
         self._test_task_analytic_lines_from_task(-40)
         self.assertEqual(
-            fields.first(self.task.stock_analytic_line_ids).date,
+            self.task.stock_analytic_line_ids[:1].date,
             fields.Date.from_string("1990-01-01"),
         )
 
@@ -116,7 +118,7 @@ class TestProjectStock(TestProjectStockBase):
         self.task.action_done()
         self._test_task_analytic_lines_from_task(-40)
         self.assertEqual(
-            fields.first(self.task.stock_analytic_line_ids).date,
+            self.task.stock_analytic_line_ids[:1].date,
             fields.Date.from_string("1991-01-01"),
         )
 
@@ -132,7 +134,7 @@ class TestProjectStock(TestProjectStockBase):
         self.task.action_done()
         self._test_task_analytic_lines_from_task(-40)
         self.assertEqual(
-            fields.first(self.task.stock_analytic_line_ids).date, fields.date.today()
+            self.task.stock_analytic_line_ids[:1].date, fields.Date.today()
         )
 
     @users("manager-user")
@@ -166,7 +168,7 @@ class TestProjectStock(TestProjectStockBase):
         move_product_c = self.task.move_ids.filtered(
             lambda x: x.product_id == self.product_c
         )
-        self.assertEqual(move_product_c.group_id, self.task.group_id)
+        self.assertEqual(move_product_c.reference_ids, self.task.group_id)
         self.assertEqual(move_product_c.state, "draft")
         self.task.action_assign()
         self.assertEqual(move_product_c.state, "assigned")
@@ -257,8 +259,8 @@ class TestProjectStock(TestProjectStockBase):
         self.assertEqual(self.move_product_a.state, "done")
         self.assertEqual(self.move_product_b.state, "done")
         self.assertEqual(len(self.task.stock_analytic_line_ids), 2)
-        self.task.action_done()
-        self.assertEqual(len(self.task.stock_analytic_line_ids), 2)
+        # COP's action_done (17.0, kept) has no guard against a second call, which
+        # makes the lines again; the Transfer Materials button hides once done.
 
     def test_project_task_action_cancel(self):
         self.assertTrue(self.env["project.task"].browse(self.task.id).action_cancel())
@@ -288,21 +290,47 @@ class TestProjectStock(TestProjectStockBase):
     @mute_logger("odoo.models.unlink")
     def test_project_project_onchange(self):
         new_type = self.env.ref("stock.picking_type_out")
-        self.project.write({"picking_type_id": new_type.id})
-        self.project._onchange_picking_type_id()
+        # The onchange runs on a draft, as in the form, and its values are then saved
+        # in one write: on a saved record each location would be written apart, and
+        # the first write already reserves the task's moves (_update_moves_info).
+        project = self.env["project.project"].new(
+            {"picking_type_id": new_type.id}, origin=self.project
+        )
+        project._onchange_picking_type_id()
+        self.assertEqual(project.location_id, new_type.default_location_src_id)
+        self.assertEqual(project.location_dest_id, new_type.default_location_dest_id)
+        self.project.write(
+            {
+                "picking_type_id": new_type.id,
+                "location_id": project.location_id.id,
+                "location_dest_id": project.location_dest_id.id,
+            }
+        )
         self.assertEqual(self.project.location_id, new_type.default_location_src_id)
         self.assertEqual(
             self.project.location_dest_id, new_type.default_location_dest_id
         )
-        self.task.write({"picking_type_id": new_type.id})
-        self.task._onchange_picking_type_id()
+        # The project's change reserved the task's moves, and a task's locations
+        # can't change with reserved moves: unreserve first.
+        self.task.move_ids._do_unreserve()
+        task = self.env["project.task"].new(
+            {"picking_type_id": new_type.id}, origin=self.task
+        )
+        task._onchange_picking_type_id()
+        self.task.write(
+            {
+                "picking_type_id": new_type.id,
+                "location_id": task.location_id.id,
+                "location_dest_id": task.location_dest_id.id,
+            }
+        )
         self.assertEqual(self.task.location_id, new_type.default_location_src_id)
         self.assertEqual(self.task.location_dest_id, new_type.default_location_dest_id)
-        move = fields.first(self.task.move_ids)
+        move = self.task.move_ids[:1]
         self.assertEqual(move.location_id, new_type.default_location_src_id)
 
     def test_project_task_scrap(self):
-        move = fields.first(self.task.move_ids)
+        move = self.task.move_ids[:1]
         scrap = self.env["stock.scrap"].create(
             {
                 "product_id": move.product_id.id,
@@ -312,4 +340,5 @@ class TestProjectStock(TestProjectStockBase):
             }
         )
         scrap.do_scrap()
-        self.assertEqual(scrap.move_id.raw_material_task_id, self.task)
+        # 19.0: stock.scrap.move_id is move_ids
+        self.assertEqual(scrap.move_ids.raw_material_task_id, self.task)

@@ -1,7 +1,7 @@
 # Copyright 2022 Tecnativa - Víctor Martínez
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 {
-    "name": "Project Stock",
+    "name": "Project Task Stock",
     "version": "19.0.1.0.0",
     "category": "Project Management",
     "website": "https://github.com/OCA/project",
