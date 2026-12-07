@@ -1,6 +1,6 @@
 # Copyright 2022 Tecnativa - Víctor Martínez
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-from odoo import api, fields, models
+from odoo import Command, api, fields, models
 
 
 class StockMove(models.Model):
@@ -15,21 +15,12 @@ class StockMove(models.Model):
         comodel_name="project.task", string="Task for material", check_company=True
     )
 
-    @api.onchange("product_id")
-    def _onchange_product_id(self):
-        """It is necessary to overwrite the name to prevent set product name
-        from being auto-defined."""
-        res = super()._onchange_product_id()
-        if self.raw_material_task_id:
-            self.name = self.raw_material_task_id.name
-        return res
-
     def _prepare_analytic_line_from_task(self):
         product = self.product_id
         company_id = self.env.company
         task = self.task_id or self.raw_material_task_id
         analytic_account = (
-            task.stock_analytic_account_id or task.project_id.analytic_account_id
+            task.stock_analytic_account_id or task.project_id.account_id
         )
         if not analytic_account:
             return False
@@ -37,7 +28,7 @@ class StockMove(models.Model):
             "date": (
                 task.stock_analytic_date
                 or task.project_id.stock_analytic_date
-                or fields.date.today()
+                or fields.Date.today()
             ),
             "name": task.name + ": " + product.name,
             "unit_amount": self.quantity,
@@ -80,12 +71,12 @@ class StockMove(models.Model):
                 self.env.context.get("default_raw_material_task_id")
             )
             if not task.group_id:
-                task.group_id = self.env["procurement.group"].create(
+                task.group_id = self.env["stock.reference"].create(
                     task._prepare_procurement_group_vals()
                 )
             defaults.update(
                 {
-                    "group_id": task.group_id.id,
+                    "reference_ids": [Command.set(task.group_id.ids)],
                     "location_id": (
                         task.location_id.id or task.project_id.location_id.id
                     ),
@@ -109,7 +100,8 @@ class StockMove(models.Model):
         }
         warehouse = self.warehouse_id
         if warehouse:
-            action["context"]["warehouse"] = warehouse.id
+            # 19.0: the forecast report reads warehouse_id (17.0: warehouse)
+            action["context"]["warehouse_id"] = warehouse.id
         return action
 
 

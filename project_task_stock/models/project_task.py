@@ -19,7 +19,8 @@ class ProjectTask(models.Model):
         inverse_name="raw_material_task_id",
         string="Stock Moves",
         copy=False,
-        domain=[("scrapped", "=", False)],
+        # 19.0: stock.move.scrapped is gone; the moves a scrap makes carry scrap_id
+        domain=[("scrap_id", "=", False)],
     )
     use_stock_moves = fields.Boolean(related="stage_id.use_stock_moves")
     done_stock_moves = fields.Boolean(related="stage_id.done_stock_moves")
@@ -76,16 +77,20 @@ class ProjectTask(models.Model):
         inverse_name="stock_task_id",
         string="Analytic Lines",
     )
+    # 19.0: procurement groups are gone; the database upgrade turned them into
+    # stock references (same ids), which group the task's moves into its transfers.
     group_id = fields.Many2one(
-        comodel_name="procurement.group",
+        comodel_name="stock.reference",
     )
-    company_id = fields.Many2one(required=True)
+    # 19.0: no longer required. Odoo 19 gives every new user a welcome to-do, a task
+    # with no project and so no company; required, creating a user fails.
+    # Tasks in a project still take the project's company.
 
     def _compute_scrap_move_count(self):
-        data = self.env["stock.scrap"].read_group(
-            [("task_id", "in", self.ids)], ["task_id"], ["task_id"]
+        data = self.env["stock.scrap"]._read_group(
+            [("task_id", "in", self.ids)], ["task_id"], ["__count"]
         )
-        count_data = {item["task_id"][0]: item["task_id_count"] for item in data}
+        count_data = {task.id: count for task, count in data}
         for item in self:
             item.scrap_count = count_data.get(item.id, 0)
 
@@ -233,9 +238,17 @@ class ProjectTask(models.Model):
         self.ensure_one()
 
         if self.group_id:
-            action = self.env.ref('stock.do_view_pickings').read()[0]
-            action['domain'] = [('group_id', '=', self.group_id.id)]
-            return action
+            # 19.0: stock.do_view_pickings and stock.picking.group_id are gone; the
+            # task's transfers are the ones carrying its stock reference. An action of
+            # its own, as do_view_pickings was, so no favorite of another action applies.
+            return {
+                "type": "ir.actions.act_window",
+                "name": _("Transfers"),
+                "res_model": "stock.picking",
+                "view_mode": "list,form",
+                "views": [(False, "list"), (False, "form")],
+                "domain": [("reference_ids", "in", self.group_id.ids)],
+            }
         else:
             raise UserError(_("No pickings found for this task."))
 

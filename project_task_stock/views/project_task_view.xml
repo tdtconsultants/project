@@ -119,7 +119,7 @@
                     <field name="allow_moves_action_assign" invisible="1" />
                     <field
                         name="move_ids"
-                        context="{'list_view_ref': 'project_stock.view_stock_move_raw_tree', 'form_view_ref':'stock.view_move_form', 'default_company_id': company_id, 'default_state': 'draft', 'default_raw_material_task_id': id}"
+                        context="{'list_view_ref': 'project_task_stock.view_stock_move_raw_tree', 'form_view_ref':'stock.view_move_form', 'default_company_id': company_id, 'default_state': 'draft', 'default_raw_material_task_id': id}"
                         readonly="done_stock_moves and stock_moves_is_locked"
                     />
                 </page>
